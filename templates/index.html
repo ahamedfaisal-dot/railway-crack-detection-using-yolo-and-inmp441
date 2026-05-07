@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Railway Crack Detection — Live Dashboard</title>
+    <meta name="description" content="Real-time railway track crack detection using YOLO, ultrasonic distance, and sound anomaly sensors with GPS mapping.">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box}
+        :root{--bg:#06080f;--card:#0d1117;--card-border:rgba(99,102,241,0.12);--accent:#6366f1;--accent-glow:rgba(99,102,241,0.3);--green:#34d399;--red:#f87171;--yellow:#fbbf24;--text:#e2e8f0;--muted:#64748b}
+        body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);overflow-x:hidden}
+
+        .header{background:linear-gradient(135deg,#0c1020,#151b33);padding:12px 28px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--card-border);position:sticky;top:0;z-index:1000;backdrop-filter:blur(20px)}
+        .header h1{font-size:20px;font-weight:900;display:flex;align-items:center;gap:10px}
+        .header h1 span{background:linear-gradient(135deg,#818cf8,#6366f1,#a78bfa);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+        .header-right{display:flex;gap:12px;align-items:center}
+        .pill{background:rgba(99,102,241,0.08);border:1px solid var(--card-border);border-radius:20px;padding:5px 14px;font-size:12px;font-weight:600;display:flex;align-items:center;gap:7px}
+        .dot{width:7px;height:7px;border-radius:50%;animation:pulse 2s infinite}
+        .dot-g{background:var(--green)}.dot-r{background:var(--red)}.dot-y{background:var(--yellow)}
+        @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+        .btn{background:rgba(99,102,241,0.15);border:1px solid var(--card-border);border-radius:8px;padding:6px 14px;color:var(--text);font-size:12px;font-weight:600;cursor:pointer;transition:all .2s;font-family:inherit}
+        .btn:hover{background:var(--accent);color:#fff}
+        .btn-danger{background:rgba(248,113,113,0.1);border-color:rgba(248,113,113,0.3)}
+        .btn-danger:hover{background:var(--red)}
+
+        /* Health Bar */
+        .health-strip{background:#0a0e18;padding:8px 28px;display:flex;align-items:center;gap:16px;border-bottom:1px solid rgba(255,255,255,0.03)}
+        .health-bar-wrap{flex:1;height:6px;background:rgba(255,255,255,0.05);border-radius:3px;overflow:hidden}
+        .health-bar{height:100%;border-radius:3px;transition:width .8s ease,background .5s}
+        .health-label{font-size:12px;font-weight:700;min-width:120px}
+        .health-stats{display:flex;gap:20px}
+        .health-stat{font-size:11px;color:var(--muted)}
+        .health-stat b{color:var(--text);font-weight:700}
+
+        /* Grid */
+        .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:14px 28px}
+        .grid-full{grid-column:1/-1}
+
+        /* Cards */
+        .card{background:var(--card);border:1px solid var(--card-border);border-radius:14px;overflow:hidden;transition:border-color .3s}
+        .card:hover{border-color:rgba(99,102,241,0.25)}
+        .card-h{padding:12px 18px;border-bottom:1px solid rgba(255,255,255,0.04);display:flex;align-items:center;justify-content:space-between}
+        .card-h h2{font-size:13px;font-weight:700;display:flex;align-items:center;gap:7px}
+        .card-b{padding:14px}
+        .badge{font-size:10px;padding:2px 9px;border-radius:8px;font-weight:700;letter-spacing:.3px}
+        .badge-live{background:rgba(52,211,153,0.12);color:var(--green);border:1px solid rgba(52,211,153,0.25)}
+        .badge-warn{background:rgba(248,113,113,0.12);color:var(--red);border:1px solid rgba(248,113,113,0.25)}
+
+        /* Sensor Row */
+        .sensor-row{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+        .sensor{background:var(--card);border:1px solid var(--card-border);border-radius:12px;padding:14px;text-align:center;transition:all .3s}
+        .sensor:hover{transform:translateY(-2px);border-color:rgba(99,102,241,0.35)}
+        .sensor .ico{font-size:22px;margin-bottom:4px}
+        .sensor .lbl{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.5px}
+        .sensor .val{font-size:24px;font-weight:900;margin:3px 0;background:linear-gradient(135deg,#818cf8,#a78bfa);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+        .sensor .unit{font-size:11px;color:var(--muted)}
+        .sensor.alert{border-color:rgba(248,113,113,0.5);animation:glow 2s infinite}
+        @keyframes glow{0%,100%{box-shadow:0 0 0 transparent}50%{box-shadow:0 0 18px rgba(248,113,113,0.15)}}
+
+        #map{height:370px;border-radius:10px;z-index:1}
+        .video-wrap img{width:100%;display:block;border-radius:10px}
+        .chart-wrap{height:170px;position:relative}
+
+        /* Anomaly Log */
+        .alog{max-height:200px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--accent) #1a1f3a}
+        .alog::-webkit-scrollbar{width:4px}.alog::-webkit-scrollbar-track{background:#111}.alog::-webkit-scrollbar-thumb{background:var(--accent);border-radius:2px}
+        .ai{display:flex;gap:10px;padding:9px 12px;border-radius:8px;margin-bottom:6px;font-size:12px;transition:all .2s;cursor:pointer}
+        .ai:hover{filter:brightness(1.3)}
+        .ai.warning{background:rgba(251,191,36,0.06);border-left:3px solid var(--yellow)}
+        .ai.critical{background:rgba(248,113,113,0.06);border-left:3px solid var(--red)}
+        .ai-icon{font-size:16px;flex-shrink:0;margin-top:1px}
+        .ai-body{flex:1}.ai-body .t{color:var(--muted);font-size:10px}.ai-body .r{margin-top:2px;color:#cbd5e1;line-height:1.3}
+        .no-data{text-align:center;padding:30px;color:#374151;font-size:13px}
+
+        /* Alert flash */
+        .flash{position:fixed;top:60px;right:20px;background:linear-gradient(135deg,#991b1b,#7f1d1d);border:1px solid var(--red);border-radius:12px;padding:14px 20px;color:#fff;font-size:13px;font-weight:600;z-index:9999;opacity:0;transform:translateX(100%);transition:all .4s;pointer-events:none;max-width:320px}
+        .flash.show{opacity:1;transform:translateX(0);pointer-events:auto}
+
+        @media(max-width:1024px){.grid{grid-template-columns:1fr}.sensor-row{grid-template-columns:repeat(3,1fr)}}
+        @media(max-width:600px){.sensor-row{grid-template-columns:repeat(2,1fr)}.header{flex-direction:column;gap:8px}}
+    </style>
+</head>
+<body>
+
+<div id="alertFlash" class="flash"></div>
+
+<div class="header">
+    <h1>🚂 <span>Railway Crack Detection</span></h1>
+    <div class="header-right">
+        <div class="pill"><span class="dot dot-g"></span> <span id="hFps">0</span> FPS</div>
+        <div class="pill"><span class="dot dot-g"></span> <span id="hReadings">0</span> Readings</div>
+        <div class="pill"><span class="dot dot-r"></span> <span id="hCracks">0</span> Cracks</div>
+        <div class="pill" id="hUptime">⏱ 00:00:00</div>
+        <a href="/api/export_csv" class="btn" id="btnExport">📥 Export CSV</a>
+        <button class="btn btn-danger" id="btnClear" onclick="clearSession()">🗑 Reset</button>
+    </div>
+</div>
+
+<div class="health-strip">
+    <div class="health-label">🛤 Track Health: <span id="healthPct">100%</span></div>
+    <div class="health-bar-wrap"><div class="health-bar" id="healthBar" style="width:100%;background:var(--green)"></div></div>
+    <div class="health-stats">
+        <div class="health-stat">Distance: <b id="hDist">0 m</b></div>
+        <div class="health-stat">YOLO Hits: <b id="hYolo">0</b></div>
+    </div>
+</div>
+
+<div style="padding:14px 28px 0">
+    <div class="sensor-row">
+        <div class="sensor" id="sDistance"><div class="ico">📏</div><div class="lbl">Distance</div><div class="val" id="vDist">--</div><div class="unit">cm</div></div>
+        <div class="sensor" id="sSound"><div class="ico">🔊</div><div class="lbl">Sound</div><div class="val" id="vSound">--</div><div class="unit">dB</div></div>
+        <div class="sensor" id="sServo"><div class="ico">⚙️</div><div class="lbl">Servo</div><div class="val" id="vServo">--</div><div class="unit">°</div></div>
+        <div class="sensor" id="sGPS"><div class="ico">📍</div><div class="lbl">GPS</div><div class="val" id="vGPS" style="font-size:12px">--</div><div class="unit">lat, lng</div></div>
+        <div class="sensor" id="sYolo"><div class="ico">🎯</div><div class="lbl">YOLO Detections</div><div class="val" id="vYolo">0</div><div class="unit">live</div></div>
+    </div>
+</div>
+
+<div class="grid">
+    <!-- Map -->
+    <div class="card">
+        <div class="card-h"><h2>🗺️ Track Map & Crack Locations</h2><span class="badge badge-live">● LIVE</span></div>
+        <div class="card-b"><div id="map"></div></div>
+    </div>
+    <!-- Video -->
+    <div class="card">
+        <div class="card-h"><h2>📹 YOLO Crack Detection</h2><span class="badge badge-live">● LIVE</span></div>
+        <div class="card-b"><div class="video-wrap"><img src="/video_feed" alt="Live YOLO Stream"></div></div>
+    </div>
+    <!-- Distance Chart -->
+    <div class="card">
+        <div class="card-h"><h2>📏 Distance Profile</h2><span class="badge badge-warn" id="distBadge" style="display:none">⚠ ANOMALY</span></div>
+        <div class="card-b"><div class="chart-wrap"><canvas id="distChart"></canvas></div></div>
+    </div>
+    <!-- Sound Chart -->
+    <div class="card">
+        <div class="card-h"><h2>🔊 Sound Level</h2><span class="badge badge-warn" id="soundBadge" style="display:none">⚠ ANOMALY</span></div>
+        <div class="card-b"><div class="chart-wrap"><canvas id="soundChart"></canvas></div></div>
+    </div>
+    <!-- Anomaly Log -->
+    <div class="card grid-full">
+        <div class="card-h"><h2>🚨 Crack / Anomaly Log</h2><span class="badge badge-warn" id="logCount">0 events</span></div>
+        <div class="card-b"><div class="alog" id="aLog"><div class="no-data">Monitoring... no anomalies yet</div></div></div>
+    </div>
+</div>
+
+<script>
+// ═══ MAP ═══
+const map=L.map('map',{zoomControl:true}).setView([20.5937,78.9629],5);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{attribution:'©OSM ©CARTO',maxZoom:19}).addTo(map);
+const pathLine=L.polyline([],{color:'#6366f1',weight:3,opacity:.8,smoothFactor:1}).addTo(map);
+const roverIcon=L.divIcon({html:'<div style="font-size:22px;filter:drop-shadow(0 0 8px rgba(99,102,241,.9))">🚂</div>',iconSize:[26,26],iconAnchor:[13,13],className:''});
+let roverMarker=null;
+const anomalyLayer=L.layerGroup().addTo(map);
+const crackIcon=s=>L.divIcon({html:`<div style="font-size:${s==='critical'?20:16}px;filter:drop-shadow(0 0 8px ${s==='critical'?'rgba(248,113,113,1)':'rgba(251,191,36,.9)'})">${s==='critical'?'💥':'🔴'}</div>`,iconSize:[24,24],iconAnchor:[12,12],className:''});
+
+// ═══ CHARTS ═══
+function makeChart(ctx,label,color){
+    const g=ctx.createLinearGradient(0,0,0,170);g.addColorStop(0,color+'40');g.addColorStop(1,color+'00');
+    return new Chart(ctx,{type:'line',data:{labels:[],datasets:[
+        {label,data:[],borderColor:color,backgroundColor:g,borderWidth:2,fill:true,tension:.4,pointRadius:0},
+        {label:'Anomaly',data:[],borderColor:'transparent',backgroundColor:'#f87171',pointRadius:5,pointStyle:'triangle',showLine:false}
+    ]},options:{responsive:true,maintainAspectRatio:false,animation:{duration:200},plugins:{legend:{display:false}},
+        scales:{x:{display:false},y:{grid:{color:'rgba(255,255,255,.03)'},ticks:{color:'#475569',font:{size:10}}}}}});
+}
+const distChart=makeChart(document.getElementById('distChart').getContext('2d'),'Distance (cm)','#6366f1');
+const soundChart=makeChart(document.getElementById('soundChart').getContext('2d'),'Sound (dB)','#f59e0b');
+
+// ═══ STATE ═══
+let knownAnomalies=0, mapCentered=false, lastAlertId=0;
+
+function showAlert(msg){
+    const el=document.getElementById('alertFlash');el.innerHTML='🚨 '+msg;el.classList.add('show');
+    setTimeout(()=>el.classList.remove('show'),4000);
+}
+
+function formatTime(s){const h=Math.floor(s/3600),m=Math.floor((s%3600)/60),sec=s%60;return[h,m,sec].map(v=>String(v).padStart(2,'0')).join(':')}
+
+async function clearSession(){
+    if(!confirm('Clear all data and reset session?'))return;
+    await fetch('/api/clear',{method:'POST'});knownAnomalies=0;mapCentered=false;anomalyLayer.clearLayers();pathLine.setLatLngs([]);
+    if(roverMarker){map.removeLayer(roverMarker);roverMarker=null}
+}
+
+async function poll(){
+    try{
+        const[sR,aR,lR]=await Promise.all([fetch('/api/sensor_data?n=80'),fetch('/api/anomalies'),fetch('/api/latest')]);
+        const sd=await sR.json(),ad=await aR.json(),info=await lR.json();
+
+        // Header
+        document.getElementById('hReadings').textContent=info.total_readings;
+        document.getElementById('hCracks').textContent=info.total_anomalies;
+        document.getElementById('hFps').textContent=info.yolo_fps;
+        document.getElementById('hUptime').textContent='⏱ '+formatTime(info.uptime_seconds);
+        document.getElementById('hDist').textContent=info.track_distance_m>=1000?(info.track_distance_m/1000).toFixed(2)+' km':info.track_distance_m.toFixed(1)+' m';
+        document.getElementById('hYolo').textContent=info.yolo_detections;
+
+        // Health
+        const hp=info.health_score;
+        document.getElementById('healthPct').textContent=hp.toFixed(0)+'%';
+        const hb=document.getElementById('healthBar');hb.style.width=hp+'%';
+        hb.style.background=hp>70?'var(--green)':hp>40?'var(--yellow)':'var(--red)';
+
+        // Sensors
+        if(info.latest){
+            const d=info.latest;
+            document.getElementById('vDist').textContent=d.distance.toFixed(1);
+            document.getElementById('vSound').textContent=d.sound_level.toFixed(1);
+            document.getElementById('vServo').textContent=d.servo_angle.toFixed(0);
+            document.getElementById('vGPS').textContent=d.latitude.toFixed(5)+', '+d.longitude.toFixed(5);
+            document.getElementById('vYolo').textContent=info.yolo_detections;
+            document.getElementById('sSound').classList.toggle('alert',d.sound_level>=75);
+            document.getElementById('sYolo').classList.toggle('alert',info.yolo_detections>0);
+        }
+
+        // Charts
+        if(sd.length>0){
+            const labels=sd.map((_,i)=>i);
+            const anomTimes=new Set(ad.map(a=>a.timestamp));
+
+            distChart.data.labels=labels;
+            distChart.data.datasets[0].data=sd.map(d=>d.distance);
+            distChart.data.datasets[1].data=sd.map(d=>anomTimes.has(d.timestamp)?d.distance:null);
+            distChart.update('none');
+
+            soundChart.data.labels=labels;
+            soundChart.data.datasets[0].data=sd.map(d=>d.sound_level);
+            soundChart.data.datasets[1].data=sd.map(d=>anomTimes.has(d.timestamp)?d.sound_level:null);
+            soundChart.update('none');
+
+            const hasRecentAnom=ad.length>0&&ad[ad.length-1].timestamp===sd[sd.length-1].timestamp;
+            document.getElementById('distBadge').style.display=hasRecentAnom?'inline':'none';
+            document.getElementById('soundBadge').style.display=hasRecentAnom?'inline':'none';
+        }
+
+        // Map
+        const coords=sd.filter(d=>d.latitude!==0&&d.longitude!==0).map(d=>[d.latitude,d.longitude]);
+        if(coords.length>0){
+            pathLine.setLatLngs(coords);
+            const last=coords[coords.length-1];
+            if(!roverMarker){roverMarker=L.marker(last,{icon:roverIcon}).addTo(map)}else{roverMarker.setLatLng(last)}
+            if(!mapCentered){map.setView(last,17);mapCentered=true}
+        }
+
+        // Anomaly markers
+        if(ad.length>knownAnomalies){
+            for(let i=knownAnomalies;i<ad.length;i++){
+                const a=ad[i];if(a.latitude===0&&a.longitude===0)continue;
+                L.marker([a.latitude,a.longitude],{icon:crackIcon(a.severity)}).addTo(anomalyLayer)
+                .bindPopup(`<div style="font-family:Inter;min-width:200px;color:#1e293b">
+                    <b style="color:#dc2626">🚨 Crack #${a.id}</b><br><span style="font-size:11px;color:#64748b">${a.timestamp}</span>
+                    <hr style="border-color:#e5e7eb;margin:5px 0"><b>Dist:</b> ${a.distance.toFixed(1)} cm<br><b>Sound:</b> ${a.sound_level.toFixed(1)} dB
+                    <hr style="border-color:#e5e7eb;margin:5px 0">${a.reasons.map(r=>'⚠️ '+r).join('<br>')}</div>`);
+
+                if(a.id>lastAlertId){showAlert(`Crack #${a.id} detected — ${a.reasons[0]}`);lastAlertId=a.id}
+            }
+            knownAnomalies=ad.length;
+        }
+
+        // Anomaly log
+        document.getElementById('logCount').textContent=ad.length+' events';
+        if(ad.length>0){
+            document.getElementById('aLog').innerHTML=ad.slice().reverse().slice(0,30).map(a=>`
+                <div class="ai ${a.severity}" onclick="map.setView([${a.latitude},${a.longitude}],18)">
+                    <div class="ai-icon">${a.severity==='critical'?'💥':'⚠️'}</div>
+                    <div class="ai-body"><div class="t">${a.timestamp} — Crack #${a.id} (${a.severity})</div>
+                    <div class="r">${a.reasons.join(' · ')}</div></div>
+                </div>`).join('');
+        }
+    }catch(e){console.error('Poll error:',e)}
+}
+
+setInterval(poll,2000);poll();
+</script>
+</body>
+</html>

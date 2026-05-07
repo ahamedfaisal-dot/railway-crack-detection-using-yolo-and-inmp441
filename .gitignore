@@ -1,0 +1,41 @@
+# Python virtual environment
+venv/
+.env/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# VS Code settings
+.vscode/
+
+# Flask cache/session files
+instance/
+*.db
+*.sqlite3
+
+# Environment variables
+.env
+
+# Logs
+*.log
+
+# Model files (optional - remove if you want to upload)
+*.pt
+*.pth
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Arduino build files
+*.ino.cpp
+*.hex
+*.elf
+*.bin
+
+# Temporary files
+temp/
+tmp/
